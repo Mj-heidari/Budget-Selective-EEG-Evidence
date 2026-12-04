@@ -3,11 +3,12 @@
 Reliability-guided conditional GAN augmentation and a selective evidence-budget
 policy for release-blocked pediatric EEG decoding.
 
-**Headline result.** On 514 children and adolescents from HBN-EEG releases R4,
-R5, R7 and R9, a stopping rule tuned only on inner training folds answers for
-84% of held-out children at balanced accuracy 0.739 using 24.2 s of clean data
-per condition, against 0.720 for a fixed 40 s protocol applied to everyone, and
-reaches 0.827 on the 48% it accepts most confidently. Acquisition batch
+**Observed operating point.** On 514 children and adolescents from HBN-EEG releases R4,
+R5, R7 and R9, an inner-tuned policy answers for 84% of held-out children
+with balanced accuracy 0.739 using 24.2 s of clean data per condition. A fixed
+40 s protocol achieves 0.720 on **all** children; these accuracy figures are
+from different populations and must not be interpreted as a paired gain. A
+stricter policy reaches 0.827 on the 48% it accepts most confidently. Acquisition batch
 dominates every modelling choice: held-out accuracy spans 0.638 to 0.785 across
 the four releases, roughly six times the largest modelling effect.
 
@@ -25,8 +26,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m hbn_r3.cli run --features demo_data/features.csv --config configs/smoke.json --output outputs/smoke
 ```
 
-Use a new output folder on every run. See [the full Windows
-guide](docs/Windows_Run_Guide.pdf) for the real-data workflow.
+Use a new output folder on every run. The data and preparation requirements
+are summarised below; inspect `--help` for each preparation command.
 
 ## Your data
 
@@ -45,11 +46,9 @@ intentionally contain no guessed participant data or event times.
 .\.venv\Scripts\python.exe -m hbn_r3.cli inspect-data --root "D:\EEG_Dataset\HBN_100Hz" --output local/inventory.csv
 ```
 
-Read [DATA_CONTRACT.md](docs/DATA_CONTRACT.md),
-[BDF_PREPARATION.md](docs/BDF_PREPARATION.md), and
-[EXPERIMENTS.md](docs/EXPERIMENTS.md). Keep recordings, local manifests, and
-experiment outputs outside git; `local/`, `outputs/`, and recording formats are
-ignored.
+Review the input contract and BDF preparation steps below. Keep recordings,
+local manifests, and experiment outputs outside git; `local/`, `outputs/`, and
+recording formats are ignored.
 
 ## Reproducing the study
 
@@ -70,7 +69,7 @@ Repeat the last line for `budget_t30`, `budget_t25` and `budget_t20`, then
 render the figures:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\make_figures.py outputs docs\figures
+.\.venv\Scripts\python.exe scripts\make_figures.py outputs outputs\figures
 ```
 
 ## Methods
@@ -114,3 +113,103 @@ disclosed rather than assumed away.
 reaches 0.994 because age is one of its inputs; the number measures the leak,
 not the model, and it is excluded from the reported comparison.
 
+
+
+## Data and validation contract
+
+An input participant NPZ contains `eo` and `ec` arrays of nonoverlapping clean
+4 s epochs in volts, with shape `(epochs, channels, 400)`, `sfreq=100`, unique
+`ch_names`, `units="V"`, and an audited `cleaned` flag. Preserve the order of
+epochs and the verified EO/EC event boundaries. A manifest records unique
+participant ID, release, NPZ path, binary label, age, sex, grouping ID,
+preprocessing provenance and a reviewed label source. Four releases are
+required; release labels are curation tranches, not independently recruited
+clinical sites. If family IDs are missing, participant grouping leaves sibling
+correlation unresolved. A six-region channel map must use checked sensor
+coordinates; supplied examples are templates and are not an anatomical
+certification. Do not guess EO/EC triggers or merge unrelated short fragments.
+
+For BDF preparation, inventory with `inspect-data`, check representative files
+from all four releases with `inspect-bdf`, verify stimulus/annotation codes,
+and create reviewed channel and interval manifests. Use `prepare-cohort` with
+explicit filtering and reference policy, then inspect rejection logs and
+representative traces before `validate-data` and `extract`. Four-second epochs
+are formed inside verified condition blocks with 2 s boundary trimming.
+Artifact rejection and BAD annotations determine eligible epochs. The
+released 20/40 s subsets use nested 5/10-epoch selections from a fixed
+15-epoch anchor distributed over the available clean recording; these are **clean-data subsets assembled retrospectively**,
+not the first 20 or 40 chronological seconds of a session. The half views at
+20 s contain only 2 clean epochs per condition each, and at 40 s contain 5
+each, when the configured clean-data requirement is met. Two epochs yield
+unstable phase-lag estimates; this limits split-view agreement at 20 s. There is no prospective
+per-epoch stopping experiment here. Preprocessing at 100 Hz cannot undo aliasing
+introduced before the supplied BDF derivative.
+
+The main budget configuration fixes `K=20` selected features and release
+penalty `lambda=1` (RF depth 10 and minimum leaf 5). This was a computationally
+restricted design choice: the budget study did **not** tune K or lambda. The
+separate classifier configuration considers K in {20, 40}, lambda in {0.5,
+1.0}, leaf in {2, 5} and depth in {10, unrestricted}, selecting inner mean BA
+with the first grid entry breaking ties. Do not cite that broader search as
+tuning performed within the budget experiment. The saved `inner_tuning.csv`
+records the actual candidate scores; `features_{release}_{model}.csv` reports
+the selected feature count per outer fit. If scores have fewer than K usable
+features the implementation selects the available number.
+
+The policy confidence is `|margin|` or, for split agreement, the smallest
+absolute margin among full and two half views when all three signs agree;
+otherwise it is zero. For each q in {0, 0.25, 0.5, 0.7, 0.85, 0.95}, compute
+separate empirical confidence quantiles for 20 s and 40 s using **real inner
+out-of-fold predictions**. Check in order 20 s, 40 s; accept when confidence
+is strictly greater than the relevant threshold, otherwise abstain at 40 s.
+A feasible q has inner accepted accuracy and accepted BA both at least
+`1 - target_error`, coverage at least `min_coverage`, and at least five
+accepted examples from each class. Among feasible q, minimize mean clean
+seconds, then maximize coverage; candidate order resolves further ties.
+No feasible q means abstention for the entire held-out release. These are
+empirical development constraints, not formal risk or conformal guarantees.
+The same inner folds also choose model hyperparameters, which can make the
+policy selection statistics optimistic, although test releases are untouched.
+
+## Audit saved predictions
+
+```powershell
+.\.venv\Scripts\python.exe scripts\audit_existing_budget.py outputs\budget_t30 --model proposed_guided --out outputs\budget_t30\audit.json
+```
+
+Run the same command for the other target folders, including the selected
+0.70 target. `--features local\features_ageband.csv` additionally reports
+age quartiles, observations close to age 10 and sex strata. The audit joins
+`budget_predictions.csv` and `oof_predictions.csv` by participant, checks
+labels/release/group integrity and reports the fixed 40 s accuracy and BA
+on *exactly the accepted participants*, including a paired group-bootstrap
+interval for selective-minus-fixed BA and accuracy. Each release has its own
+coverage and accepted-case comparison. The pooled fixed-40 BA over everyone
+is also provided, but is a different estimand. No new numbers should enter a
+revised paper until the original held-out files have been audited.
+
+Without those files, the reported 0.739 versus 0.720 is descriptive only. Even
+with the files, a participant bootstrap conditional on four fitted models
+does not show transfer uncertainty across new acquisition batches. Four held-out
+releases limit claims about release-generalizable risk. The policy's target
+levels cannot be called calibrated probabilities: RF decision margins are
+`predict_proba - 0.5`, and the repository does not fit isotonic or conformal
+calibration. A strong follow-up should compare a plain margin policy at
+matched coverage, report risk versus coverage per release, and evaluate any
+new calibration or ComBat-style harmonization strictly within training
+releases (including behavior on unseen release labels). Multiple RF/GAN seeds
+and novel 20/40 s epochs or intermediate budgets require new fitting or
+feature extraction; no result is claimed for them here.
+
+## Related methods and scope
+
+Selective classification under distribution shift studies coverage and error
+when the evaluation distribution changes; R3-Budget combines a reject option
+with an extra clean-data budget and explicit held-out-release evaluation.
+This is a specific empirical protocol, not a new risk guarantee. EEG feature
+harmonization with ComBat has been investigated for multisite resting EEG, but
+this repository has not run that baseline and an unseen-release ComBat mapping
+needs an explicit deployment assumption. See [Selective Classification Under
+Distribution Shifts](https://pubmed.ncbi.nlm.nih.gov/41019465/), [ComBat models
+for harmonization of resting-state EEG features in multisite studies](https://pubmed.ncbi.nlm.nih.gov/39369552/)
+and [Conformal Risk Control](https://proceedings.iclr.cc/paper_files/paper/2024/hash/f3549ef9b5ff520a7e41ff3cc306ab2b-Abstract-Conference.html).
