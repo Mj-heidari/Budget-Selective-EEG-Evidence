@@ -213,3 +213,14 @@ needs an explicit deployment assumption. See [Selective Classification Under
 Distribution Shifts](https://pubmed.ncbi.nlm.nih.gov/41019465/), [ComBat models
 for harmonization of resting-state EEG features in multisite studies](https://pubmed.ncbi.nlm.nih.gov/39369552/)
 and [Conformal Risk Control](https://proceedings.iclr.cc/paper_files/paper/2024/hash/f3549ef9b5ff520a7e41ff3cc306ab2b-Abstract-Conference.html).
+
+A held-out coverage-versus-error plot can be regenerated from completed target
+sweep folders without model fitting. Points at zero coverage have undefined
+accepted-case error and are omitted from the curve (but retained in the CSV).
+
+```powershell
+.\.venv\Scripts\python.exe scripts\plot_budget_curves.py outputs\budget_t20 outputs\budget_t25 outputs\budget_t30 outputs\budget_t35 --out outputs\budget_curves.png
+```
+
+The plot displays each release and the pooled cohort separately; an apparent
+pooled trend may mask a release-specific failure.
