@@ -6,7 +6,7 @@ Usage:
 RUN_DIR is the directory holding the completed runs (default: outputs), with
 subdirectories `augmentation`, `budget` and `classifiers` plus the pooled
 `budget_sweep_pooled.csv` and `augmentation_effects_all.json` summaries.
-OUT_DIR defaults to docs/figures.
+OUT_DIR defaults to outputs/figures.
 """
 import json
 import sys
@@ -19,7 +19,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 else ROOT / "outputs"
-OUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else ROOT / "docs/figures"
+OUT = Path(sys.argv[2]).expanduser() if len(sys.argv) > 2 else ROOT / "outputs/figures"
 if not RUN.is_dir():
     raise SystemExit(f"Run directory not found: {RUN}\n"
                      f"Pass it explicitly: python scripts/make_figures.py <run dir>")
