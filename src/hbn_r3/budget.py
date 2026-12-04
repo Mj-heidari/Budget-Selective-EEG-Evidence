@@ -42,12 +42,12 @@ def apply_policy(rows,policy):
 def policy_metrics(rows):
     accepted=rows[rows.accepted];n=len(rows)
     return {'n':n,'accepted':len(accepted),'coverage':len(accepted)/n,
-        'coverage_control':float(rows[rows.label==0].accepted.mean()) if (rows.label==0).any() else None,
-        'coverage_adhd':float(rows[rows.label==1].accepted.mean()) if (rows.label==1).any() else None,
+        'coverage_class_0':float(rows[rows.label==0].accepted.mean()) if (rows.label==0).any() else None,
+        'coverage_class_1':float(rows[rows.label==1].accepted.mean()) if (rows.label==1).any() else None,
         'mean_clean_seconds_per_condition':float(rows.duration.mean()),
         'accepted_accuracy':float((accepted.prediction==accepted.label).mean()) if len(accepted) else None,
         'accepted_balanced_accuracy':float(balanced_accuracy_score(accepted.label,accepted.prediction)) if accepted.label.nunique()==2 else None,
-        'accepted_controls':int((accepted.label==0).sum()),'accepted_adhd':int((accepted.label==1).sum())}
+        'accepted_class_0':int((accepted.label==0).sum()),'accepted_class_1':int((accepted.label==1).sum())}
 
 
 def fit_policy(inner_rows,target_error=.1,min_coverage=.5,min_per_class=5):
@@ -58,7 +58,7 @@ def fit_policy(inner_rows,target_error=.1,min_coverage=.5,min_per_class=5):
         thresholds={str(int(d)):float(np.quantile(t.confidence,quantile)) for d,t in inner_rows.groupby('duration')}
         policy={'feasible':True,'thresholds':thresholds,'quantile':quantile}
         used=apply_policy(inner_rows,policy);m=policy_metrics(used)
-        feasible=(m['coverage']>=min_coverage and min(m['accepted_controls'],m['accepted_adhd'])>=min_per_class
+        feasible=(m['coverage']>=min_coverage and min(m['accepted_class_0'],m['accepted_class_1'])>=min_per_class
             and m['accepted_balanced_accuracy'] is not None and m['accepted_balanced_accuracy']>=1-target_error
             and m['accepted_accuracy']>=1-target_error)
         report.append({'quantile':quantile,'feasible':feasible,**m})
