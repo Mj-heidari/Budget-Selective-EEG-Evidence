@@ -55,13 +55,15 @@ def audit(folder, model='proposed_guided', repeats=2000, seed=2026, features=Non
     if reference.participant_id.duplicated().any():
         raise ValueError('Duplicate fixed-budget participant')
     output = {'model': model, 'fixed_duration': int(config['training_duration']),
+              'development_target_accuracy': 1 - float(config['budget_target_error']),
               'interpretation': 'Paired, conditional intervals for already fitted models; coverage is not accuracy and these estimates do not guarantee risk under shift.',
               'policies': {}}
     if features is not None:
         metadata = pd.read_csv(features, usecols=['participant_id', 'age', 'sex'])
+        conflicts = metadata.groupby('participant_id', dropna=False)[['age', 'sex']].nunique(dropna=False)
+        if (conflicts > 1).any().any():
+            raise ValueError('Conflicting age or sex for the same participant')
         metadata = metadata.drop_duplicates('participant_id')
-        if metadata.participant_id.duplicated().any():
-            raise ValueError('Ambiguous age/sex metadata')
     else:
         metadata = None
     for policy, part in chosen.groupby('policy'):
