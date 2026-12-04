@@ -17,19 +17,28 @@ import pandas as pd
 def collect(folders, model):
     frames = []
     cohort = None
+    source_fingerprint = None
     for folder in folders:
         folder = Path(folder)
         config = json.loads((folder / 'run_config.json').read_text(encoding='utf-8'))
+        environment = json.loads((folder / 'environment.json').read_text(encoding='utf-8'))
+        fingerprint = environment['feature_table_sha256']
+        if source_fingerprint is None:
+            source_fingerprint = fingerprint
+        elif fingerprint != source_fingerprint:
+            raise ValueError('Different feature tables across policy targets')
         data = pd.read_csv(folder / 'budget_predictions.csv')
         data = data[data.model == model]
         if data.empty:
             raise ValueError(f'No policy rows for {model} in {folder}')
         for policy, part in data.groupby('policy'):
-            ids = set(part.participant_id)
+            if part.participant_id.duplicated().any():
+                raise ValueError('Duplicate policy participant')
+            ids = part.set_index('participant_id')[['group_id', 'release', 'label']].sort_index()
             if cohort is None:
                 cohort = ids
-            elif cohort != ids:
-                raise ValueError('Different participant cohorts across targets/policies')
+            elif not cohort.equals(ids):
+                raise ValueError('Different participants, labels, groups or releases across targets/policies')
             target = 1 - float(config['budget_target_error'])
             for release, sub in [('pooled', part), *part.groupby('release')]:
                 accepted = sub[sub.accepted]
